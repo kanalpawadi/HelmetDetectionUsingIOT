@@ -3,8 +3,11 @@ Helmet Detection - cloud version (runs on Render's free plan, no PyTorch needed)
 
 The ESP32-CAM sends each photo to  POST /api/frame  (body = JPEG).
 This server runs the YOLOv8 model (ONNX format, small and fast on CPU), updates the
-dashboard and replies {"relay_ms": 3000} when a rider without a helmet is seen,
-so the ESP32-CAM switches its relay on. Works with the laptop off.
+dashboard and replies {"relay": 1} or {"relay": 0}; the ESP32-CAM sets its relay to that.
+  rider without helmet (CONFIRM_FRAMES photos in a row) -> relay ON, one violation photo saved
+  rider with helmet (OFF_FRAMES photos in a row)        -> relay OFF
+  nobody without a helmet seen for HOLD_SECONDS         -> relay OFF
+The relay stays steady when one photo misses the rider. Works with the laptop off.
 
 Environment variables (set in the Render dashboard):
   DEVICE_KEY      same text as DEVICE_KEY in the ESP32-CAM code (stops strangers sending photos)
@@ -31,8 +34,8 @@ DEVICE_KEY = os.environ.get("DEVICE_KEY", "")
 RELAY_PASSWORD = os.environ.get("RELAY_PASSWORD", "") or DEVICE_KEY
 CONF = float(os.environ.get("CONF", 0.45))
 CONFIRM_FRAMES = int(os.environ.get("CONFIRM_FRAMES", 2))   # fewer frames: the cloud is slower
-COOLDOWN = float(os.environ.get("COOLDOWN", 5))
-RELAY_MS = int(os.environ.get("RELAY_MS", 3000))
+OFF_FRAMES = int(os.environ.get("OFF_FRAMES", 1))           # helmet photos in a row -> OFF
+HOLD_SECONDS = float(os.environ.get("HOLD_SECONDS", 5))     # nobody seen this long -> OFF
 DISPLAY_WIDTH = 960
 OUT_DIR = "/tmp/violations" if os.name != "nt" else os.path.join(HERE, "violations")
 
@@ -83,14 +86,14 @@ no_helmet_ids = find_no_helmet_classes(model.names)
 print(f"[model] Classes: {model.names} | 'no helmet' ids: {sorted(no_helmet_ids)}", flush=True)
 
 lock = threading.Lock()
-s = {"streak": 0, "last_alert": 0.0, "total": 0, "fps": 0.0, "t_prev": 0.0,
-     "last_frame": 0.0, "pending_relay": 0}
+s = {"no_streak": 0, "helmet_streak": 0, "last_no_helmet": 0.0, "relay": False,
+     "total": 0, "fps": 0.0, "t_prev": 0.0, "last_frame": 0.0, "test_until": 0.0}
 
 
 def queue_test_relay():
-    """'Test relay' button: the relay switches on with the reply to the next photo."""
+    """'Test relay' button: relay ON for 2 s (sent with the replies to the next photos)."""
     with lock:
-        s["pending_relay"] = 500
+        s["test_until"] = time.time() + 2
 
 
 def on_frame(body, headers):
@@ -116,17 +119,29 @@ def on_frame(body, headers):
                 helmets += 1
                 draw_box(frame, box, f"Helmet {conf:.2f}", GREEN)
 
-        s["streak"] = s["streak"] + 1 if no_confs else 0
-        alert = s["streak"] >= CONFIRM_FRAMES
         now = time.time()
-        relay_ms, s["pending_relay"] = s["pending_relay"], 0
-        if alert and now - s["last_alert"] >= COOLDOWN:
-            s["last_alert"] = now
-            relay_ms = RELAY_MS
-            draw_panel(frame, s["fps"], helmets, len(no_confs), s["total"] + 1, True, True)
-            save_violation(frame, OUT_DIR, len(no_confs), max(no_confs))
+        if no_confs:
+            s["no_streak"] += 1
+            s["helmet_streak"] = 0
+            s["last_no_helmet"] = now
+        elif helmets:
+            s["helmet_streak"] += 1
+            s["no_streak"] = 0
+        else:
+            s["no_streak"] = 0                       # nobody: keep the relay as it is for now
+
+        if not s["relay"] and s["no_streak"] >= CONFIRM_FRAMES:
+            s["relay"] = True                        # rider without helmet: ON
             s["total"] += 1
-            print(f"[ALERT] {len(no_confs)} rider(s) without helmet", flush=True)
+            draw_panel(frame, s["fps"], helmets, len(no_confs), s["total"], True, True)
+            save_violation(frame, OUT_DIR, len(no_confs), max(no_confs))   # one photo per rider
+            print(f"[RELAY ON] {len(no_confs)} rider(s) without helmet", flush=True)
+        elif s["relay"] and (s["helmet_streak"] >= OFF_FRAMES
+                             or now - s["last_no_helmet"] >= HOLD_SECONDS):
+            s["relay"] = False                       # helmet seen, or rider gone: OFF
+            print("[RELAY OFF]", flush=True)
+        alert = s["relay"]
+        relay = s["relay"] or now < s["test_until"]
 
         dt = now - s["t_prev"] if s["t_prev"] else 0
         s["t_prev"] = s["last_frame"] = now
@@ -138,8 +153,10 @@ def on_frame(body, headers):
     ok, jpg = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, 80])
     dashboard.update(jpg.tobytes() if ok else None, fps=round(fps, 1), helmets=helmets,
                      no_helmets=len(no_confs), violations_session=total, alert=bool(alert),
-                     connected=True)
-    return 200, {"relay_ms": relay_ms, "no_helmet": len(no_confs), "helmet": helmets}
+                     relay=bool(relay), connected=True)
+    # "relay_ms" keeps older ESP32-CAM code working (it switches ON for that time)
+    return 200, {"relay": int(relay), "relay_ms": 3000 if relay else 0,
+                 "no_helmet": len(no_confs), "helmet": helmets}
 
 
 def watchdog():
@@ -147,7 +164,10 @@ def watchdog():
     while True:
         time.sleep(1)
         if time.time() - s["last_frame"] > 10 and dashboard.get_stats().get("connected"):
-            dashboard.update(dashboard.jpeg, connected=False, fps=0.0, alert=False)
+            with lock:
+                s["relay"] = False
+                s["no_streak"] = s["helmet_streak"] = 0
+            dashboard.update(dashboard.jpeg, connected=False, fps=0.0, alert=False, relay=False)
 
 
 dashboard = DashboardState(OUT_DIR, camera_ip="via internet", buzzer_fn=queue_test_relay,

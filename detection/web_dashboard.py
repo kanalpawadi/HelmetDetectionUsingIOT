@@ -112,18 +112,35 @@ PAGE = """<!DOCTYPE html>
   .shot b { color:var(--red); }
   .empty { color:var(--muted); font-size:14px; }
   small.note { color:var(--muted); display:block; margin-top:8px; }
+  .relay { margin-top:10px; padding:10px 14px; border-radius:8px; font-weight:700; text-align:center;
+           background:#f3f4f6; color:var(--muted); display:none; }
+  .relay.on { background:#fef3c7; color:#b45309; }
+  /* phones: smaller header and numbers, room for the browser's bottom bar */
+  @media (max-width: 700px) {
+    header { padding:10px 14px; gap:8px; }
+    header h1 { font-size:17px; flex-basis:100%; }
+    .pill { font-size:12px; }
+    main { margin:10px auto; padding:0 10px; gap:10px; }
+    .card { padding:12px; }
+    .video { max-height:none; }
+    .stat { padding:9px; }
+    .stat .v { font-size:22px; }
+    body { padding-bottom:110px; }
+  }
 </style></head>
 <body>
 <header>
   <h1>&#x1F3CD;&#xFE0F; Helmet Detection</h1>
   <span id="cam" class="pill">Camera: ...</span>
   <span id="fps" class="pill">FPS: 0</span>
+  <span id="relaypill" class="pill" style="display:none">Relay: OFF</span>
 </header>
 <main>
   <section class="card">
     <h2>Live camera <span class="hint">(click the video for full screen)</span></h2>
     <img id="video" class="video" src="/video" alt="Live detection video">
     <div id="alert" class="alert">No violation</div>
+    <div id="relay" class="relay">Relay OFF</div>
   </section>
 
   <div class="side">
@@ -132,7 +149,7 @@ PAGE = """<!DOCTYPE html>
       <div class="stats">
         <div class="stat"><div id="helmets" class="v green">0</div><div class="l">With helmet</div></div>
         <div class="stat"><div id="nohelmets" class="v red">0</div><div class="l">Without helmet</div></div>
-        <div class="stat"><div id="session" class="v">0</div><div class="l">Violations this session</div></div>
+        <div class="stat"><div id="session" class="v">0</div><div class="l">Violations (since start)</div></div>
         <div class="stat"><div id="total" class="v">0</div><div class="l">Violations total</div></div>
       </div>
       <button id="buzz">Test relay</button>
@@ -161,8 +178,17 @@ async function refreshStats() {
     $('nohelmets').textContent = s.no_helmets;
     $('session').textContent = s.violations_session;
     const a = $('alert');
-    a.textContent = s.alert ? 'NO HELMET DETECTED!' : 'No violation';
+    a.textContent = s.alert ? 'NO HELMET DETECTED!'
+                  : (s.helmets > 0 ? 'Helmet OK' : 'No violation');
     a.className = 'alert' + (s.alert ? ' on' : '');
+    if ('relay' in s) {                      // cloud version: live relay state
+      const r = $('relay'), rp = $('relaypill');
+      r.style.display = 'block'; rp.style.display = '';
+      r.textContent = s.relay ? 'Relay ON' : 'Relay OFF';
+      r.className = 'relay' + (s.relay ? ' on' : '');
+      rp.textContent = 'Relay: ' + (s.relay ? 'ON' : 'OFF');
+      rp.className = 'pill' + (s.relay ? ' bad' : '');
+    }
     $('started').textContent = 'Running since ' + s.started;
     $('buzz').disabled = !s.camera_ip;
     if (!s.camera_ip) $('buzz').textContent = 'Relay (ESP32-CAM only)';
