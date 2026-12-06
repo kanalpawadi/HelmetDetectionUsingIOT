@@ -1,0 +1,20 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+
+# Dataset zip (download from Kaggle, too big for GitHub)
+*.zip
+
+# Saved violation photos and log (created when the program runs)
+detection/violations/
+
+# Training outputs
+runs/
+
+# Editor / OS
+.vscode/
+.idea/
+.claude/
+Thumbs.db
+desktop.ini
