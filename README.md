@@ -201,11 +201,12 @@ ESP32-CAM ──(phone hotspot)──► https://<app>.onrender.com/api/frame
    └── {"relay": 1} ◄──────────── hosts the same dashboard
 ```
 
-Relay in the cloud version (decided by the server, the dashboard shows it live):
-**ON** after 2 photos in a row show a rider without a helmet (one violation photo is saved);
-**OFF** when a helmet is seen, or when nobody without a helmet was seen for 5 s.
-One missed photo does not switch it off. Adjust with the Render environment variables
-`CONFIRM_FRAMES`, `OFF_FRAMES` and `HOLD_SECONDS`.
+Relay in the cloud version (decided by the server, the dashboard shows it live), like a bike
+ignition lock: **ON** after 2 photos in a row show a rider **with** a helmet; **OFF** as soon as a
+rider without a helmet is seen, or when no helmet was seen for 5 s. Riders without a helmet are
+still shown as violations and one photo is saved per rider. Render environment variables:
+`RELAY_MODE` (`helmet` = this behaviour, `no_helmet` = relay ON for a rider without a helmet, like an alarm),
+`CONFIRM_FRAMES`, `OFF_FRAMES`, `HOLD_SECONDS`.
 
 | File | What it is |
 |---|---|

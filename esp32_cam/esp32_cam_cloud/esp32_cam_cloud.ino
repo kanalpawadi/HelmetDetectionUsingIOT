@@ -3,10 +3,11 @@
  *
  * No laptop needed. The camera joins a phone hotspot (or any WiFi with
  * internet) and sends each photo to the cloud server (Render). The server
- * answers {"relay": 1} or {"relay": 0} and the relay follows it:
- *   Rider WITHOUT helmet          -> relay ON (stays ON)
- *   Rider WITH helmet             -> relay OFF
- *   Nobody in view for 5 s        -> relay OFF
+ * answers {"relay": 1} or {"relay": 0} and the relay follows it
+ * (default on the server, like an ignition lock):
+ *   Rider WITH helmet             -> relay ON
+ *   Rider WITHOUT helmet          -> relay OFF
+ *   No helmet seen for 5 s        -> relay OFF
  *   No answer from the server     -> relay OFF
  *
  * Arduino IDE: Board "AI Thinker ESP32-CAM",
@@ -30,7 +31,8 @@ const char* DEVICE_KEY    = "YOUR_DEVICE_KEY";
 // ========================================================
 
 #define RELAY_PIN       13     // relay module IN pin (do NOT use GPIO 12)
-#define RELAY_ON_LEVEL  LOW    // most relay modules switch ON with LOW
+#define RELAY_ON_LEVEL  LOW    // most relay modules switch ON with LOW;
+                               // if yours works the wrong way round, use HIGH
 #define JPEG_QUALITY    70     // 0-100
 #define FLASH_LED_PIN    4     // big white LED: kept OFF
 
