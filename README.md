@@ -198,8 +198,11 @@ link can watch, but only devices on the local network can switch the relay.
 ```
 ESP32-CAM ──(phone hotspot)──► https://<app>.onrender.com/api/frame
    ▲                              runs the model (ONNX), saves violations,
-   └── {"relay_ms": 3000} ◄────── hosts the same dashboard
+   └── {"no_helmet": 1, "helmet": 0} ◄── hosts the same dashboard
 ```
+
+Relay in the cloud version: **ON** while a rider without a helmet is seen (2 photos in a row),
+**OFF** as soon as a helmet is seen or nobody is in view. Change `CONFIRM_PHOTOS` in the `.ino` to adjust.
 
 | File | What it is |
 |---|---|

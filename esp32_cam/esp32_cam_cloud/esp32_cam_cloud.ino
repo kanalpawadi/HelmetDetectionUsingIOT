@@ -2,8 +2,10 @@
  * Helmet Detection - ESP32-CAM (AI-Thinker) CLOUD version, with RELAY output
  *
  * No laptop needed. The camera joins a phone hotspot (or any WiFi with
- * internet), sends each photo to the cloud server (Render), and switches the
- * relay ON when the server replies that a rider has no helmet.
+ * internet) and sends each photo to the cloud server (Render).
+ *   Rider WITHOUT helmet -> relay ON  (stays ON while no helmet is seen)
+ *   Rider WITH helmet    -> relay OFF
+ *   Nobody in view       -> relay OFF
  *
  * Arduino IDE: Board "AI Thinker ESP32-CAM",
  *              Partition Scheme "Huge APP (3MB No OTA/1MB SPIFFS)"
@@ -29,6 +31,8 @@ const char* DEVICE_KEY    = "YOUR_DEVICE_KEY";
 #define RELAY_ON_LEVEL  LOW    // most relay modules switch ON with LOW
 #define JPEG_QUALITY    70     // 0-100
 #define FLASH_LED_PIN    4     // big white LED: kept OFF
+#define CONFIRM_PHOTOS   2     // "no helmet" in this many photos in a row -> relay ON
+                               // (1 = faster but more false alarms)
 
 // AI-Thinker camera pins
 #define PWDN_GPIO_NUM  32
@@ -49,7 +53,8 @@ const char* DEVICE_KEY    = "YOUR_DEVICE_KEY";
 #define PCLK_GPIO_NUM  22
 
 bool          relayOn    = false;
-unsigned long relayOffAt = 0;
+unsigned long pulseUntil = 0;    // only for the dashboard "Test relay" button
+int           noStreak   = 0;    // photos in a row with a rider without helmet
 uint32_t      framesSent = 0;
 
 WiFiClientSecure tls;
@@ -101,30 +106,37 @@ static size_t jpgWrite(void* arg, size_t index, const void* data, size_t len) {
 }
 
 // ---------------------------------------------------------------- relay
-void relayStart(unsigned long ms) {
-  if (ms > 30000) ms = 30000;                  // safety: max 30 s
-  digitalWrite(RELAY_PIN, RELAY_ON_LEVEL);
-  relayOn    = true;
-  relayOffAt = millis() + ms;
+void relaySet(bool on) {
+  if (on != relayOn) Serial.println(on ? "Relay ON  (no helmet)" : "Relay OFF");
+  digitalWrite(RELAY_PIN, on ? RELAY_ON_LEVEL : !RELAY_ON_LEVEL);
+  relayOn    = on;
+  pulseUntil = 0;
 }
 
-void relayStop() {
-  digitalWrite(RELAY_PIN, !RELAY_ON_LEVEL);
-  relayOn = false;
+void relayPulse(unsigned long ms) {           // short ON, then OFF by itself
+  if (ms > 30000) ms = 30000;
+  relaySet(true);
+  pulseUntil = millis() + ms;
 }
 
 // ---------------------------------------------------------------- cloud
-// Sends one photo. Returns the HTTP code; sets relayMs from the reply.
-int sendPhoto(const uint8_t* buf, size_t len, long& relayMs) {
-  relayMs = 0;
+long jsonInt(const String& body, const char* key) {   // reads "key": 123 from the reply
+  int i = body.indexOf(key);
+  return i < 0 ? 0 : body.substring(i + strlen(key)).toInt();
+}
+
+// Sends one photo. Returns the HTTP code and what the server saw.
+int sendPhoto(const uint8_t* buf, size_t len, long& relayMs, long& noHelmet, long& helmet) {
+  relayMs = noHelmet = helmet = 0;
   if (!http.begin(tls, SERVER_URL)) return -1;
   http.addHeader("Content-Type", "image/jpeg");
   http.addHeader("X-Device-Key", DEVICE_KEY);
   int code = http.POST((uint8_t*)buf, len);
   if (code == 200) {
-    String body = http.getString();            // e.g. {"relay_ms": 3000, ...}
-    int i = body.indexOf("\"relay_ms\":");
-    if (i >= 0) relayMs = body.substring(i + 11).toInt();
+    String body = http.getString();  // {"relay_ms": 0, "no_helmet": 1, "helmet": 0}
+    relayMs  = jsonInt(body, "\"relay_ms\":");
+    noHelmet = jsonInt(body, "\"no_helmet\":");
+    helmet   = jsonInt(body, "\"helmet\":");
   }
   http.end();                                  // connection is kept open (setReuse)
   return code;
@@ -149,7 +161,7 @@ void connectWiFi() {
 void setup() {
   digitalWrite(RELAY_PIN, !RELAY_ON_LEVEL);    // relay OFF before anything else
   pinMode(RELAY_PIN, OUTPUT);
-  relayStop();
+  relaySet(false);
   pinMode(FLASH_LED_PIN, OUTPUT);
   digitalWrite(FLASH_LED_PIN, LOW);
 
@@ -166,12 +178,12 @@ void setup() {
   http.setReuse(true);                         // keep one connection open: much faster
   http.setTimeout(15000);
 
-  relayStart(300);                             // short click = ready
+  relayPulse(300);                             // short click = ready
   Serial.print("Sending photos to "); Serial.println(SERVER_URL);
 }
 
 void loop() {
-  if (relayOn && (long)(millis() - relayOffAt) >= 0) relayStop();
+  if (pulseUntil && (long)(millis() - pulseUntil) >= 0) relaySet(false);
 
   if (WiFi.status() != WL_CONNECTED) {
     Serial.println("WiFi lost, reconnecting...");
@@ -193,17 +205,25 @@ void loop() {
     data = jpgBuf; len = jpgLen;
   }
 
-  long relayMs = 0;
-  int code = len ? sendPhoto(data, len, relayMs) : -2;
+  long relayMs, noHelmet, helmet;
+  int code = len ? sendPhoto(data, len, relayMs, noHelmet, helmet) : -2;
   esp_camera_fb_return(fb);
 
   if (code == 200) {
     framesSent++;
-    if (relayMs > 0) relayStart(relayMs);
+    noStreak = noHelmet > 0 ? noStreak + 1 : 0;
+    if (noStreak >= CONFIRM_PHOTOS) {
+      relaySet(true);                          // rider without helmet: ON (and stays ON)
+    } else if (relayMs > 0 && noHelmet == 0) {
+      relayPulse(relayMs);                     // "Test relay" button on the dashboard
+    } else if (!pulseUntil) {
+      relaySet(false);                         // helmet seen, or nobody: OFF
+    }
   } else {
     // 401 = wrong DEVICE_KEY, 502/503 = server waking up, <0 = no connection
     Serial.printf("Upload failed (code %d), retrying in 3 s\n", code);
-    if (relayOn && (long)(millis() - relayOffAt) >= 0) relayStop();
+    noStreak = 0;
+    relaySet(false);                           // no answer from the server: OFF
     delay(3000);
   }
 
