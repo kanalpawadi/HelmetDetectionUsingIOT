@@ -20,7 +20,7 @@ const char* WIFI_SSID     = "YOUR_HOTSPOT_NAME";
 const char* WIFI_PASSWORD = "YOUR_HOTSPOT_PASSWORD";
 
 // Your Render address + /api/frame
-const char* SERVER_URL    = "https://YOUR-APP-NAME.onrender.com/api/frame";
+const char* SERVER_URL    = "https://helmet-detection-gc21.onrender.com/api/frame";
 // Same text as DEVICE_KEY in Render (Environment tab)
 const char* DEVICE_KEY    = "YOUR_DEVICE_KEY";
 // ========================================================
