@@ -238,6 +238,10 @@ def make_handler(state):
                 self._send(404, b"Not found", "text/plain")
 
         def do_POST(self):
+            # Visitors through the Cloudflare public link may watch, but not switch the relay.
+            if self.headers.get("Cf-Connecting-IP"):
+                return self._send(403, b"Relay control is only allowed on the local network",
+                                  "text/plain")
             if urlparse(self.path).path == "/api/buzzer" and state.buzzer_fn:
                 state.buzzer_fn()
                 self._json({"buzzer": "on"})

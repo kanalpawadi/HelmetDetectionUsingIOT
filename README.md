@@ -21,6 +21,7 @@ found, the system **switches on a relay** on the ESP32-CAM (to drive a siren, la
 | Path | What it is |
 |---|---|
 | `Start_Helmet_Detection.bat` | Double-click to run everything (first run sets up the virtual environment) |
+| `Start_Public_Link.bat` | Double-click to get a free public link to the dashboard (Cloudflare) |
 | `esp32_cam/esp32_cam_stream/esp32_cam_stream.ino` | ESP32-CAM firmware: video stream, relay control, status |
 | `colab/helmet_training.ipynb` | Google Colab notebook: dataset conversion, training, evaluation |
 | `detection/detect.py` | Laptop program: live detection, relay alert, saving photos |
@@ -180,6 +181,17 @@ Open **http://localhost:8000**. A phone on the same hotspot can use `http://192.
 The ESP32-CAM can send only **one** video stream at a time. Let only `detect.py` connect to it, and watch
 from the dashboard, which can be opened in any number of browsers. Only one copy of the program can run;
 a second copy stops with "Helmet Detection is ALREADY RUNNING".
+
+### Share the dashboard on the internet (free)
+Anyone, anywhere, can watch the live dashboard through a free **Cloudflare quick tunnel**
+(no account or card needed):
+
+1. Install once: `winget install Cloudflare.cloudflared`
+2. Start the project with `Start_Helmet_Detection.bat`.
+3. Double-click **`Start_Public_Link.bat`** and share the `https://….trycloudflare.com` link it prints.
+
+The laptop must stay on and running. The link changes every time you start it. Visitors through the
+link can watch, but only devices on the local network can switch the relay.
 
 ### What happens
 - Green box: **helmet**. Red box: **NO HELMET**.
