@@ -193,6 +193,31 @@ Anyone, anywhere, can watch the live dashboard through a free **Cloudflare quick
 The laptop must stay on and running. The link changes every time you start it. Visitors through the
 link can watch, but only devices on the local network can switch the relay.
 
+### Cloud version: permanent link, no laptop (Render free plan)
+
+```
+ESP32-CAM ──(phone hotspot)──► https://<app>.onrender.com/api/frame
+   ▲                              runs the model (ONNX), saves violations,
+   └── {"relay_ms": 3000} ◄────── hosts the same dashboard
+```
+
+| File | What it is |
+|---|---|
+| `render.yaml` | Render blueprint (free plan) |
+| `cloud_server/app.py` | Cloud server: receives photos, detects, replies with the relay command |
+| `cloud_server/best.onnx` | The same model in ONNX format (no PyTorch needed, fits in 512 MB) |
+| `esp32_cam/esp32_cam_cloud/esp32_cam_cloud.ino` | ESP32-CAM firmware that sends photos to the cloud |
+
+1. Sign up free at **render.com** with your GitHub account (no card needed).
+2. **New → Blueprint**, choose this repository, click **Apply**. The first build takes a few minutes.
+3. Open the service → **Environment** and copy the value of **`DEVICE_KEY`**.
+4. In `esp32_cam_cloud.ino`, fill in the hotspot name and password, `SERVER_URL`
+   (`https://<your-app>.onrender.com/api/frame`) and `DEVICE_KEY`, then upload it.
+5. Open `https://<your-app>.onrender.com`. The **Test relay** button asks for the `DEVICE_KEY` as password.
+
+Limits of the free plan: about 1 photo every 1–4 seconds, violation photos are deleted when the
+service restarts, and after 15 minutes without photos or visitors it sleeps (it wakes in about a minute).
+
 ### What happens
 - Green box: **helmet**. Red box: **NO HELMET**.
 - If a no-helmet rider is seen in **3 frames in a row**, the program:

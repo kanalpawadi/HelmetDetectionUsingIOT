@@ -18,3 +18,7 @@ runs/
 .claude/
 Thumbs.db
 desktop.ini
+
+
+# Local test output of the cloud server
+cloud_server/violations/

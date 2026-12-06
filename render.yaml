@@ -1,0 +1,15 @@
+# Render blueprint: deploys the cloud version of Helmet Detection on the free plan.
+# Render dashboard -> New -> Blueprint -> pick this GitHub repository.
+services:
+  - type: web
+    name: helmet-detection
+    runtime: python
+    plan: free
+    buildCommand: pip install -r cloud_server/requirements.txt
+    startCommand: python cloud_server/app.py
+    healthCheckPath: /api/stats
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.11.9
+      - key: DEVICE_KEY
+        generateValue: true     # random secret; copy it into the ESP32-CAM code

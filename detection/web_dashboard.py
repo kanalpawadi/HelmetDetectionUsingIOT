@@ -8,7 +8,7 @@ on the same WiFi.
   /video              live detection video (MJPEG, with boxes)
   /api/stats          JSON: fps, counts, camera status
   /api/violations     JSON: latest violations from log.csv
-  /api/buzzer         test the ESP32-CAM buzzer
+  /api/buzzer         test the relay on the ESP32-CAM
   /violations/<file>  saved violation photos
 """
 
@@ -24,10 +24,12 @@ from urllib.parse import unquote, urlparse
 class DashboardState:
     """Shared between the detection loop and the web server."""
 
-    def __init__(self, violations_dir, camera_ip=None, buzzer_fn=None):
+    def __init__(self, violations_dir, camera_ip=None, buzzer_fn=None, relay_key=None, post_routes=None):
         self.violations_dir = violations_dir
         self.camera_ip = camera_ip
         self.buzzer_fn = buzzer_fn
+        self.relay_key = relay_key          # if set, the relay button asks for this password
+        self.post_routes = post_routes or {}  # extra POST routes: path -> fn(body, headers) -> (code, dict)
         self.lock = threading.Lock()
         self.cond = threading.Condition(self.lock)
         self.jpeg = None
@@ -133,7 +135,7 @@ PAGE = """<!DOCTYPE html>
         <div class="stat"><div id="session" class="v">0</div><div class="l">Violations this session</div></div>
         <div class="stat"><div id="total" class="v">0</div><div class="l">Violations total</div></div>
       </div>
-      <button id="buzz">Test buzzer</button>
+      <button id="buzz">Test relay</button>
       <small class="note" id="started"></small>
     </section>
   </div>
@@ -163,7 +165,7 @@ async function refreshStats() {
     a.className = 'alert' + (s.alert ? ' on' : '');
     $('started').textContent = 'Running since ' + s.started;
     $('buzz').disabled = !s.camera_ip;
-    if (!s.camera_ip) $('buzz').textContent = 'Buzzer (ESP32-CAM only)';
+    if (!s.camera_ip) $('buzz').textContent = 'Relay (ESP32-CAM only)';
   } catch (e) {
     $('cam').textContent = 'Program not running'; $('cam').className = 'pill bad';
   }
@@ -187,7 +189,17 @@ async function refreshViolations() {
 
 $('buzz').onclick = async () => {
   $('buzz').disabled = true;
-  try { await fetch('/api/buzzer', {method: 'POST'}); } finally {
+  try {
+    let r = await fetch('/api/buzzer', {method: 'POST', headers: {'X-Key': localStorage.relayKey || ''}});
+    if (r.status === 401) {
+      const k = prompt('Relay password:');
+      if (k) {
+        localStorage.relayKey = k;
+        r = await fetch('/api/buzzer', {method: 'POST', headers: {'X-Key': k}});
+        if (r.status === 401) { localStorage.removeItem('relayKey'); alert('Wrong password'); }
+      }
+    } else if (r.status === 403) alert('The relay can only be switched from the local network.');
+  } finally {
     setTimeout(() => $('buzz').disabled = false, 800);
   }
 };
@@ -238,11 +250,19 @@ def make_handler(state):
                 self._send(404, b"Not found", "text/plain")
 
         def do_POST(self):
+            path = urlparse(self.path).path
+            if path in state.post_routes:
+                n = int(self.headers.get("Content-Length") or 0)
+                body = self.rfile.read(n) if 0 < n <= 2_000_000 else b""
+                code, obj = state.post_routes[path](body, self.headers)
+                return self._send(code, json.dumps(obj).encode(), "application/json")
             # Visitors through the Cloudflare public link may watch, but not switch the relay.
             if self.headers.get("Cf-Connecting-IP"):
                 return self._send(403, b"Relay control is only allowed on the local network",
                                   "text/plain")
-            if urlparse(self.path).path == "/api/buzzer" and state.buzzer_fn:
+            if path == "/api/buzzer" and state.buzzer_fn:
+                if state.relay_key and self.headers.get("X-Key") != state.relay_key:
+                    return self._send(401, b"Wrong password", "text/plain")
                 state.buzzer_fn()
                 self._json({"buzzer": "on"})
             else:
